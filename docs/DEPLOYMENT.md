@@ -58,6 +58,10 @@ All paths are relative to the repository root. "Same directory" means the new fi
 | `backend/rate-limit.js` | **new** |
 | `backend/playlist-store.js` | **new** |
 | `backend/songs-query.js` | **new** |
+| `backend/activity-routes.js` | **new** (likes, history, ranked search; required by `server.js`) |
+| `backend/activity-store.js` | **new** (required by `activity-routes.js`) |
+| `backend/search-query.js` | **new** (required by `activity-routes.js`) |
+| `database/migrations/002_likes_history.sql` | **new**, review only; NOT applied automatically |
 | `backend/madineni-lyrics.cjs` | modified: guarded POST, guarded `?refresh=1`, no error leakage |
 | `backend/lyrics-player.js` | modified: token prompt (served by the API at `/api/lyrics/player.js`) |
 | `backend/package.json` | modified: `test` scripts, `engines` only. **No new runtime dependencies**; `package-lock.json` unchanged; no `npm install` needed on the server |

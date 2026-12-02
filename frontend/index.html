@@ -551,6 +551,16 @@ function songId(s){return s.id??s.song_id??s._id}
 function songTitle(s){return s.title??s.name??'Untitled'}
 function artistName(s){return s.artist??s.artist_name??s.artistName??'Unknown Artist'}
 function songUrl(s){const f=s.filename||s.file||s.file_path||'';return s.url||s.stream_url||s.audio_url||('/music/'+encodeURIComponent(f.split('/').pop().split('\\').pop()));}
+function updateMediaSession(s){
+ if(!('mediaSession' in navigator))return;
+ try{
+  navigator.mediaSession.metadata=new MediaMetadata({title:s.title||'',artist:s.artist||'',album:s.album||'',artwork:s.cover_art?[{src:s.cover_art}]:[]});
+  navigator.mediaSession.setActionHandler('play',()=>audio.play());
+  navigator.mediaSession.setActionHandler('pause',()=>audio.pause());
+  navigator.mediaSession.setActionHandler('previoustrack',()=>{if(typeof prev==='function')prev()});
+  navigator.mediaSession.setActionHandler('nexttrack',()=>{if(typeof next==='function')next()});
+ }catch(e){console.warn('Media Session unavailable',e)}
+}
 async function playSong(i){
  if(!state.songs[i])return;
  state.index=i;
@@ -561,6 +571,7 @@ async function playSong(i){
  document.getElementById('nowAlbum').textContent='Loading audio...';
  audio.src=url;
  audio.load();
+ updateMediaSession(s);
  try{
    await audio.play();
    renderNow();
