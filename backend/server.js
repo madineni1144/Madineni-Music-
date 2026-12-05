@@ -79,6 +79,8 @@ ROOT
 require("./madineni-lyrics.cjs").mount(app, pool, {musicDir:MUSIC_DIR, ...lyricsOptions, writeGuard, refreshGuard});
 // MADINENI LYRICS END
 
+require("./activity-routes").mount(app, pool, { writeGuard, exposeErrorDetails: EXPOSE_ERROR_DETAILS });
+
 
 app.get("/", (req, res) => {
 res.sendFile(
