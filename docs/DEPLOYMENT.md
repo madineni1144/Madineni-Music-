@@ -94,6 +94,13 @@ only when the DAG is unpaused, which this change does not do.
 automatically) stores AI lyric drafts in new tables created by `database/migrations/001_ai_lyrics.sql`; see
 `docs/AI-LYRICS.md`. It needs `--apply` for every write and is not run by this change.
 
+`audio_pipeline/scripts/album_identity.py` and `audio_pipeline/scripts/extract_artwork.py` (**new**; used by the
+DAG once it is unpaused, which this change does not do). `normalize_metadata.py` now keeps the release year in the
+album name and rejects generic album tags, and `register_songs.py` matches albums by title and year. The DAG gains
+an `extract_artwork` stage after `register_songs`, and `airflow/docker-compose.yaml` mounts `/opt/musicapp/covers`
+read-write (the folder must exist and be writable by the Airflow user). Existing songs, albums and covers are not
+touched.
+
 ### Image build only (nothing deployed) 
 
 `airflow/Dockerfile` - declares the Google client, `psycopg2-binary`, `python-dotenv`. Build under a test
