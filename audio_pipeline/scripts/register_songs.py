@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 import hashlib
 
+from audio_pipeline.scripts.album_identity import split_album_year
 from audio_pipeline.scripts.db import (
     get_connection,
     get_import_job,
@@ -91,15 +92,35 @@ def get_or_create_artist(cursor, name):
     return cursor.fetchone()[0]
 
 
-def get_or_create_album(cursor, title):
-    cursor.execute(
-        """
-        SELECT id FROM albums
-        WHERE LOWER(TRIM(title)) = LOWER(TRIM(%s))
-        ORDER BY id LIMIT 1
-        """,
-        (title,),
-    )
+def get_or_create_album(cursor, album):
+    """Find or create an album by (title, year).
+
+    With a year, only an album with the same title and year matches.
+    Without one, only a legacy album with no year matches. Albums are never
+    merged across different years.
+    """
+    title, year = split_album_year(album)
+
+    if year is None:
+        cursor.execute(
+            """
+            SELECT id FROM albums
+            WHERE LOWER(TRIM(title)) = LOWER(TRIM(%s))
+              AND year IS NULL
+            ORDER BY id LIMIT 1
+            """,
+            (title,),
+        )
+    else:
+        cursor.execute(
+            """
+            SELECT id FROM albums
+            WHERE LOWER(TRIM(title)) = LOWER(TRIM(%s))
+              AND year = %s
+            ORDER BY id LIMIT 1
+            """,
+            (title, year),
+        )
     row = cursor.fetchone()
     if row:
         return row[0]
@@ -107,10 +128,10 @@ def get_or_create_album(cursor, title):
     cursor.execute(
         """
         INSERT INTO albums (title, artist_id, year, cover_path)
-        VALUES (%s, NULL, NULL, NULL)
+        VALUES (%s, NULL, %s, NULL)
         RETURNING id
         """,
-        (title,),
+        (title, year),
     )
     return cursor.fetchone()[0]
 
