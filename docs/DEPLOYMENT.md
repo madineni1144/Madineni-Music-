@@ -101,6 +101,9 @@ an `extract_artwork` stage after `register_songs`, and `airflow/docker-compose.y
 read-write (the folder must exist and be writable by the Airflow user). Existing songs, albums and covers are not
 touched.
 
+`audio_pipeline/scripts/backfill_report.py` (**new**, manual and read-only: opens a read-only database session and
+writes one CSV report; not part of the DAG and not run by this change).
+
 ### Image build only (nothing deployed) 
 
 `airflow/Dockerfile` - declares the Google client, `psycopg2-binary`, `python-dotenv`. Build under a test
