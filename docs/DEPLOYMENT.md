@@ -104,6 +104,11 @@ touched.
 `audio_pipeline/scripts/backfill_report.py` (**new**, manual and read-only: opens a read-only database session and
 writes one CSV report; not part of the DAG and not run by this change).
 
+`audio_pipeline/scripts/backfill_apply.py` (**new**, manual, not part of the DAG and not run by this change): moves
+songs the report marks as misplaced and fills empty album covers. It is a dry run unless `--apply` is given, never
+overwrites or deletes files, writes an undo manifest, and supports `--rollback`. Back up the database and review the
+dry run before using `--apply`.
+
 ### Image build only (nothing deployed) 
 
 `airflow/Dockerfile` - declares the Google client, `psycopg2-binary`, `python-dotenv`. Build under a test
