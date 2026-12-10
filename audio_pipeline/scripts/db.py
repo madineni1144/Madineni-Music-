@@ -10,7 +10,7 @@ from audio_pipeline.scripts.item_state import plan_error_update
 from audio_pipeline.scripts.retry_policy import DEFAULT_POLICY
 
 
-ENV_FILE = "/etc/musicapp.env"
+ENV_FILE = os.getenv("MUSICAPP_DB_ENV_FILE", "/etc/musicapp.env")
 
 
 def get_connection():

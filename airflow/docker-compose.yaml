@@ -29,6 +29,7 @@ x-airflow-common: &airflow-common
     - /opt/musicapp/staging:/opt/musicapp/staging:rw
     - /opt/musicapp/music/Songs:/opt/musicapp/music/Songs:rw
     - /opt/musicapp/reports:/opt/musicapp/reports:rw
+    - /opt/musicapp/covers:/opt/musicapp/covers:rw
     - /etc/musicapp-google-drive-token.json:/etc/google_drive_token.json:rw
     - /etc/musicapp-airflow-musicdb.env:/etc/musicapp.env:ro
     - /etc/musicapp-airflow-email.env:/etc/musicapp-email.env:ro
