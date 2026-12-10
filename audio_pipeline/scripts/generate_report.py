@@ -36,6 +36,20 @@ def parse_arguments():
         ),
     )
 
+    parser.add_argument(
+        "--duplicates-trashed",
+        type=int,
+        default=None,
+        help="Duplicates moved to the Drive trash in this run.",
+    )
+
+    parser.add_argument(
+        "--archive-trashed",
+        type=int,
+        default=None,
+        help="Earlier ARCHIVE files moved to the Drive trash at run start.",
+    )
+
     return parser.parse_args()
 
 
@@ -159,6 +173,7 @@ def create_summary_sheet(
     rows,
     generated_at,
     job=None,
+    drive_counts=None,
 ):
     sheet = workbook.active
     sheet.title = "Summary"
@@ -227,6 +242,15 @@ def create_summary_sheet(
             ),
         ]
     )
+
+    # Drive trash counts come from the DAG; shown only when provided.
+    # 0 means nothing was trashed (including a dry run).
+    for label, key in (
+        ("Duplicates Moved to Drive Trash", "duplicates_trashed"),
+        ("Previous Archive Files Trashed", "archive_trashed"),
+    ):
+        if drive_counts and drive_counts.get(key) is not None:
+            summary.append((label, drive_counts[key]))
 
     for row_number, values in enumerate(
         summary,
@@ -379,7 +403,7 @@ def create_detail_sheet(
         ].width = width
 
 
-def generate_report(job_id=None):
+def generate_report(job_id=None, drive_counts=None):
     job = None
 
     if job_id is not None:
@@ -435,6 +459,7 @@ def generate_report(job_id=None):
         rows,
         now.isoformat(),
         job=job,
+        drive_counts=drive_counts,
     )
 
     create_detail_sheet(
@@ -524,7 +549,11 @@ def main():
     args = parse_arguments()
 
     generate_report(
-        job_id=args.job_id
+        job_id=args.job_id,
+        drive_counts={
+            "duplicates_trashed": args.duplicates_trashed,
+            "archive_trashed": args.archive_trashed,
+        },
     )
 
 

@@ -146,6 +146,8 @@ def send_email(job_id=None):
     duplicates = summary.get("Duplicates", 0)
     failed = summary.get("Failed", 0)
     playback = summary.get("Playback Validated", 0)
+    dup_trashed = summary.get("Duplicates Moved to Drive Trash", "n/a")
+    archive_trashed = summary.get("Previous Archive Files Trashed", "n/a")
     generated_at = summary.get(
         "Generated At (UTC)", "Unknown"
     )
@@ -177,6 +179,9 @@ Warnings:            {warnings}
 Duplicates:          {duplicates}
 Failed:              {failed}
 Playback Validated:  {playback}
+
+Duplicates in Drive Trash:        {dup_trashed}
+Previous Archive Files Trashed:   {archive_trashed}
 
 Excel Report:
 {report_path.name}
@@ -229,6 +234,8 @@ Madineni Music Pipeline
     print(f"Duplicates:          {duplicates}")
     print(f"Failed:              {failed}")
     print(f"Playback validated:  {playback}")
+    print(f"Duplicates trashed:  {dup_trashed}")
+    print(f"Archive trashed:     {archive_trashed}")
     print()
     print("Email summary sent successfully.")
 

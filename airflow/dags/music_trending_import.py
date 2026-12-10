@@ -22,6 +22,14 @@ from airflow.providers.standard.operators.python import PythonOperator
 
 PACKAGE = "audio_pipeline.scripts"
 
+def count_from_output(output, label):
+    """Read "label   N" from a script's summary lines; None if absent."""
+    match = re.search(
+        rf"^{re.escape(label)}\s+(\d+)\s*$", output or "", re.MULTILINE
+    )
+    return int(match.group(1)) if match else None
+
+
 PIPELINE_STAGES = [
     "validate_audio",
     "normalize_metadata",
@@ -108,7 +116,10 @@ def trash_previous_archive(**context):
     if os.getenv("MUSICAPP_ARCHIVE_TRASH_AUTHORIZED") == "1":
         arguments.append("--authorize-drive-moves")
 
-    run_script("trash_archive", arguments)
+    output = run_script("trash_archive", arguments)
+
+    # Returned value is stored as an XCom for the report and email.
+    return count_from_output(output, "trashed")
 
 
 def execute_stage(script_name, **context):
@@ -131,7 +142,23 @@ def execute_stage(script_name, **context):
     ):
         arguments.append("--authorize-drive-moves")
 
-    run_script(script_name, arguments)
+    if script_name == "generate_report":
+        ti = context["ti"]
+        archive_out = ti.xcom_pull(task_ids="archive_drive")
+        for flag, value in (
+            ("--duplicates-trashed", archive_out),
+            (
+                "--archive-trashed",
+                ti.xcom_pull(task_ids="trash_previous_archive"),
+            ),
+        ):
+            if value is not None:
+                arguments.extend([flag, str(int(value))])
+
+    output = run_script(script_name, arguments)
+
+    if script_name == "archive_drive":
+        return count_from_output(output, "duplicates")
 
 
 with DAG(
