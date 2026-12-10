@@ -76,52 +76,69 @@ class AlbumIdentityTests(unittest.TestCase):
 
 
 class FakeCursor:
+    """Returns the same-title albums for the SELECT; records the INSERT."""
+
     def __init__(self, albums):
-        self.albums = albums          # list of dicts: id,title,year
-        self.rows = []
-        self.inserted = None
+        self.albums, self.rows, self.inserted = albums, [], None
 
     def execute(self, sql, params=()):
         sql = " ".join(sql.split())
-        if sql.startswith("SELECT id FROM albums"):
-            title = params[0].strip().lower()
-            if "year IS NULL" in sql:
-                want = None
-            else:
-                want = params[1]
-            self.rows = [
-                (a["id"],) for a in self.albums
-                if a["title"].lower() == title and a["year"] == want
-            ][:1]
+        if sql.startswith("SELECT id, title, artist_id, year FROM albums"):
+            self.rows = [(a["id"], a["title"], a["artist_id"], a["year"])
+                         for a in self.albums
+                         if a["title"].lower() == params[0].strip().lower()]
         elif sql.startswith("INSERT INTO albums"):
-            new = {"id": 100 + len(self.albums),
-                   "title": params[0], "year": params[1]}
-            self.albums.append(new)
-            self.rows = [(new["id"],)]
+            self.inserted = params
+            self.rows = [(99,)]
+
+    def fetchall(self):
+        return self.rows
 
     def fetchone(self):
-        return self.rows[0] if self.rows else None
+        return self.rows[0]
 
 
 class RegisterAlbumTests(unittest.TestCase):
     def setUp(self):
         self.reg = load("register_songs")
 
-    def test_years_are_never_merged(self):
-        albums = [{"id": 1, "title": "Love Story", "year": 2010}]
-        cur = FakeCursor(albums)
-        self.assertEqual(self.reg.get_or_create_album(cur, "Love Story (2010)"), 1)
-        new_id = self.reg.get_or_create_album(cur, "Love Story (2021)")
-        self.assertNotEqual(new_id, 1)
-        self.assertEqual(albums[-1]["year"], 2021)
-        self.assertEqual(albums[-1]["title"], "Love Story")
+    def album(self, id_, title, artist, year):
+        return {"id": id_, "title": title, "artist_id": artist, "year": year}
 
-    def test_no_year_matches_only_legacy_no_year_album(self):
-        albums = [{"id": 1, "title": "Uppena", "year": None},
-                  {"id": 2, "title": "Uppena", "year": 2021}]
-        cur = FakeCursor(albums)
-        self.assertEqual(self.reg.get_or_create_album(cur, "Uppena"), 1)
-        self.assertEqual(self.reg.get_or_create_album(cur, "Uppena (2021)"), 2)
+    def test_same_title_different_year_creates_new_album(self):
+        cur = FakeCursor([self.album(1, "Love Story", 7, 2010)])
+        self.assertEqual(
+            self.reg.get_or_create_album(cur, "Love Story (2021)", 7), 99)
+        self.assertEqual(cur.inserted, ("Love Story", 7, 2021))
+
+    def test_same_title_artist_year_is_reused(self):
+        cur = FakeCursor([self.album(1, "Love Story", 7, 2021)])
+        self.assertEqual(
+            self.reg.get_or_create_album(cur, "Love Story (2021)", 7), 1)
+        self.assertIsNone(cur.inserted)
+
+    def test_unprovable_year_goes_to_manual_review(self):
+        cur = FakeCursor([self.album(1, "Uppena", 7, None)])
+        with self.assertRaises(self.reg.AmbiguousAlbumError):
+            self.reg.get_or_create_album(cur, "Uppena (2021)", 7)
+
+    def test_legacy_yearless_album_reused_for_yearless_tag(self):
+        cur = FakeCursor([self.album(1, "Uppena", 7, None)])
+        self.assertEqual(self.reg.get_or_create_album(cur, "Uppena", 7), 1)
+
+
+class PolicyYearTests(unittest.TestCase):
+    def setUp(self):
+        self.p = load("album_policy")
+
+    def test_three_tuples_still_work(self):
+        self.assertEqual(self.p.choose_album([(10, "X", 1)], "x", 1),
+                         (self.p.REUSE, 10))
+
+    def test_different_known_year_not_merged_even_with_unowned(self):
+        rows = [(10, "X", None, 2010)]
+        self.assertEqual(self.p.choose_album(rows, "X", 1, 2021),
+                         (self.p.CREATE, None))
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")

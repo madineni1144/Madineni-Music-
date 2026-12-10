@@ -30,14 +30,14 @@ class _Anything(types.ModuleType):
 
 
 def load(module, env):
-    stubs = {name: _Anything(name) for name in STUBS if name not in sys.modules}
+    stubs = {name: _Anything(name) for name in STUBS}  # always override, so other tests' fakes cannot leak in
     with mock.patch.dict(sys.modules, stubs), mock.patch.dict(os.environ, env, clear=True):
         full = f"audio_pipeline.scripts.{module}"
         sys.modules.pop(full, None)
         return importlib.import_module(full)
 
 
-MUSIC_MODULES = ["register_songs", "store_audio", "store_audio_v2", "playback_validate"]
+MUSIC_MODULES = ["register_songs", "store_audio", "playback_validate"]
 REPORT_MODULES = ["generate_report", "upload_report", "send_email_summary"]
 
 

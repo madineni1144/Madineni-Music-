@@ -4,10 +4,21 @@ import argparse
 import hashlib
 
 from audio_pipeline.scripts.album_identity import split_album_year
+from audio_pipeline.scripts.album_policy import (
+    AMBIGUOUS,
+    REUSE,
+    choose_album,
+)
 from audio_pipeline.scripts.db import (
     get_connection,
     get_import_job,
-    mark_import_item_failed,
+    record_item_error,
+)
+from audio_pipeline.scripts.errors import (
+    AmbiguousAlbumError,
+    ErrorCategory,
+    ManualReviewError,
+    classify_exception,
 )
 
 MUSIC_ROOT = Path(
@@ -67,7 +78,7 @@ def validate_item(item):
         raise ValueError(f"Unsupported audio format: {path.suffix}")
 
     if sha256_file(path) != expected_hash.lower():
-        raise ValueError(f"SHA-256 mismatch: {path}")
+        raise ManualReviewError(f"SHA-256 mismatch: {path}")
 
     return path
 
@@ -92,46 +103,46 @@ def get_or_create_artist(cursor, name):
     return cursor.fetchone()[0]
 
 
-def get_or_create_album(cursor, album):
-    """Find or create an album by (title, year).
+def get_or_create_album(cursor, album, artist_id):
+    """Reuse an album only when title, artist AND year agree.
 
-    With a year, only an album with the same title and year matches.
-    Without one, only a legacy album with no year matches. Albums are never
-    merged across different years.
+    "album" is the normalized "Title" or "Title (YYYY)". Existing albums are
+    never modified. Same-title albums of another artist or another known year
+    are left alone and a new album is created. When sameness cannot be proven
+    (existing album with no artist, or one side has a year and the other does
+    not) the song goes to manual review instead of being merged.
     """
     title, year = split_album_year(album)
 
-    if year is None:
-        cursor.execute(
-            """
-            SELECT id FROM albums
-            WHERE LOWER(TRIM(title)) = LOWER(TRIM(%s))
-              AND year IS NULL
-            ORDER BY id LIMIT 1
-            """,
-            (title,),
+    cursor.execute(
+        """
+        SELECT id, title, artist_id, year FROM albums
+        WHERE LOWER(TRIM(title)) = LOWER(TRIM(%s))
+        ORDER BY id
+        """,
+        (title,),
+    )
+    candidates = cursor.fetchall()
+
+    decision, album_id = choose_album(candidates, title, artist_id, year)
+
+    if decision == REUSE:
+        return album_id
+
+    if decision == AMBIGUOUS:
+        raise AmbiguousAlbumError(
+            f"Album '{album}' is ambiguous for this artist and year "
+            "(existing album with no artist, no year, or duplicates). "
+            "Manual review required; nothing was merged."
         )
-    else:
-        cursor.execute(
-            """
-            SELECT id FROM albums
-            WHERE LOWER(TRIM(title)) = LOWER(TRIM(%s))
-              AND year = %s
-            ORDER BY id LIMIT 1
-            """,
-            (title, year),
-        )
-    row = cursor.fetchone()
-    if row:
-        return row[0]
 
     cursor.execute(
         """
         INSERT INTO albums (title, artist_id, year, cover_path)
-        VALUES (%s, NULL, %s, NULL)
+        VALUES (%s, %s, %s, NULL)
         RETURNING id
         """,
-        (title, year),
+        (title, artist_id, year),
     )
     return cursor.fetchone()[0]
 
@@ -156,7 +167,7 @@ def register_one(item):
             current = cursor.fetchone()
 
             if not current or current[1] not in ("validated", "warning"):
-                raise RuntimeError("Import item is no longer eligible")
+                raise ManualReviewError("Import item is no longer eligible")
 
             if current[0] is not None:
                 cursor.execute(
@@ -166,7 +177,7 @@ def register_one(item):
                 existing = cursor.fetchone()
 
                 if not existing or Path(existing[0]).resolve() != path:
-                    raise RuntimeError("Linked song path mismatch")
+                    raise ManualReviewError("Linked song path mismatch")
 
                 connection.commit()
                 return current[0], "already linked"
@@ -182,7 +193,7 @@ def register_one(item):
                 action = "reused"
             else:
                 artist_id = get_or_create_artist(cursor, artist)
-                album_id = get_or_create_album(cursor, album)
+                album_id = get_or_create_album(cursor, album, artist_id)
 
                 cursor.execute(
                     """
@@ -213,7 +224,7 @@ def register_one(item):
             )
 
             if cursor.rowcount != 1:
-                raise RuntimeError("Could not link import item")
+                raise ManualReviewError("Could not link import item")
 
         connection.commit()
         return song_id, action
@@ -258,17 +269,22 @@ def main():
                 reused += 1
 
         except Exception as error:
-            failed += 1
-            reason = f"Registration failure: {error}"
+            category = classify_exception(error)
 
-            print(f"[{item_id}] FAILED: {reason}", flush=True)
+            if category == ErrorCategory.SYSTEM_ERROR:
+                raise
+
+            failed += 1
+            reason = f"Registration {category.value}: {error}"
+
+            print(f"[{item_id}] {reason}", flush=True)
 
             try:
-                mark_import_item_failed(item_id, reason)
+                record_item_error(item_id, category.value, reason)
             except Exception as db_error:
                 unrecorded += 1
                 print(
-                    f"[{item_id}] FAILURE STATUS UPDATE ERROR: "
+                    f"[{item_id}] ERROR STATUS UPDATE ERROR: "
                     f"{db_error}",
                     flush=True,
                 )
