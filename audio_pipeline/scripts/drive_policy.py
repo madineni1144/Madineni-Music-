@@ -5,13 +5,18 @@ Safety invariants (enforced here and covered by tests):
   never published. Infrastructure problems never route to FAILED.
 - A published song (song_id set) is never moved to FAILED.
 - Moves are idempotent and finish a half-completed move.
+- A verified duplicate is moved to the Drive TRASH (recoverable for 30 days),
+  not archived. Only files that are still in INCOMING are trashed.
+- Before a run starts, files in ARCHIVE are trashed only when the database
+  proves a copy exists on the server (published and playback-validated song,
+  or a verified duplicate of one). Anything else is kept and reported.
 """
 
 from audio_pipeline.scripts.errors import ErrorCategory
 
 KEEP = "KEEP"
 ARCHIVE = "ARCHIVE"
-ARCHIVE_DUPLICATE = "ARCHIVE_DUPLICATE"
+TRASH_DUPLICATE = "TRASH_DUPLICATE"
 FAILED = "FAILED"
 
 
@@ -29,7 +34,7 @@ def route_for_item(item):
         return KEEP
 
     if status == "duplicate":
-        return ARCHIVE_DUPLICATE
+        return TRASH_DUPLICATE
 
     if (
         status == "failed"
@@ -70,3 +75,37 @@ def plan_move(parents, incoming_id, destination_id, trashed=False):
 
     # Somewhere else entirely; do not touch.
     return SKIP
+
+
+TRASH = "TRASH"
+
+
+def plan_trash(parents, incoming_id, trashed=False):
+    """Next step for a verified duplicate: TRASH, ALREADY_DONE or SKIP."""
+    if trashed:
+        return ALREADY_DONE
+
+    if incoming_id in set(parents or []):
+        return TRASH
+
+    # Not in INCOMING any more: do not touch it.
+    return SKIP
+
+
+def archive_trash_plan(files, verified_ids, include_unverified=False):
+    """Split ARCHIVE folder files into (to_trash, kept).
+
+    files: dicts with id, name, mimeType. Sub-folders are never trashed.
+    verified_ids: Drive ids the database proves are safely on the server.
+    """
+    to_trash, kept = [], []
+
+    for item in files:
+        if item.get("mimeType") == "application/vnd.google-apps.folder":
+            kept.append((item, "folder"))
+        elif item["id"] in verified_ids or include_unverified:
+            to_trash.append(item)
+        else:
+            kept.append((item, "no verified copy on the server"))
+
+    return to_trash, kept
