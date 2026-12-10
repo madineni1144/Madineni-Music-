@@ -1,6 +1,11 @@
 import argparse
 import re
 
+from audio_pipeline.scripts.album_identity import (
+    is_generic_album,
+    join_album_year,
+    split_album_year,
+)
 from audio_pipeline.scripts.db import (
     get_import_items,
     get_import_job,
@@ -102,40 +107,27 @@ def clean_album(album):
     if cleaned is None:
         return None
 
-    # Remove trailing release year.
-    #
-    # Examples:
-    #   "90ML (2019)" -> "90ML"
-    #   "Uppena (2021)" -> "Uppena"
-    cleaned = re.sub(
-        r"\s*\((?:19|20)\d{2}\)\s*$",
-        "",
-        cleaned,
-    )
+    # The release year is part of the album identity and is kept as
+    # "Title (YYYY)", so same-titled albums from different years stay
+    # separate. Examples:
+    #   "90ML (2019)"          -> "90ML (2019)"
+    #   "Love Story  (2021) "  -> "Love Story (2021)"
+    title, year = split_album_year(cleaned)
+    title = re.sub(r"\s+", " ", title).strip(" -:|")
 
-    cleaned = re.sub(
-        r"\s+",
-        " ",
-        cleaned,
-    )
-
-    cleaned = cleaned.strip(" -:|")
-
-    if not cleaned:
+    if not title:
         return None
 
-    # Apply canonical album/category mappings.
-    #
-    # Example:
+    if is_generic_album(title):
+        raise ValueError(
+            f"Album tag '{title}' is too generic to choose a folder."
+        )
+
+    # Canonical album/category mappings apply to the title only.
     #   "Telugu Folk Songs" -> "Private Songs"
-    mapped_album = ALBUM_MAPPINGS.get(
-        cleaned.casefold()
-    )
+    title = ALBUM_MAPPINGS.get(title.casefold(), title)
 
-    if mapped_album:
-        return mapped_album
-
-    return cleaned
+    return join_album_year(title, year)
 
 
 def get_items_for_normalization(job_id=None):

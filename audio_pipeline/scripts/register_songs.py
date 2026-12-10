@@ -1,7 +1,9 @@
+import os
 from pathlib import Path
 import argparse
 import hashlib
 
+from audio_pipeline.scripts.album_identity import split_album_year
 from audio_pipeline.scripts.album_policy import (
     AMBIGUOUS,
     REUSE,
@@ -19,7 +21,9 @@ from audio_pipeline.scripts.errors import (
     classify_exception,
 )
 
-MUSIC_ROOT = Path("/opt/musicapp/music/Songs").resolve()
+MUSIC_ROOT = Path(
+    os.getenv("MUSICAPP_MUSIC_ROOT", "/opt/musicapp/music/Songs")
+).resolve()
 
 
 def parse_arguments():
@@ -99,17 +103,20 @@ def get_or_create_artist(cursor, name):
     return cursor.fetchone()[0]
 
 
-def get_or_create_album(cursor, title, artist_id):
-    """Reuse an album only when title AND artist match.
+def get_or_create_album(cursor, album, artist_id):
+    """Reuse an album only when title, artist AND year agree.
 
-    Existing albums are never modified. Same-title albums that belong
-    to another artist are left alone and a new album is created.
-    Same-title albums with no recorded artist are ambiguous and are
-    sent to manual review instead of being merged.
+    "album" is the normalized "Title" or "Title (YYYY)". Existing albums are
+    never modified. Same-title albums of another artist or another known year
+    are left alone and a new album is created. When sameness cannot be proven
+    (existing album with no artist, or one side has a year and the other does
+    not) the song goes to manual review instead of being merged.
     """
+    title, year = split_album_year(album)
+
     cursor.execute(
         """
-        SELECT id, title, artist_id FROM albums
+        SELECT id, title, artist_id, year FROM albums
         WHERE LOWER(TRIM(title)) = LOWER(TRIM(%s))
         ORDER BY id
         """,
@@ -117,25 +124,25 @@ def get_or_create_album(cursor, title, artist_id):
     )
     candidates = cursor.fetchall()
 
-    decision, album_id = choose_album(candidates, title, artist_id)
+    decision, album_id = choose_album(candidates, title, artist_id, year)
 
     if decision == REUSE:
         return album_id
 
     if decision == AMBIGUOUS:
         raise AmbiguousAlbumError(
-            f"Album '{title}' is ambiguous for this artist "
-            "(existing album with no artist or duplicates). "
+            f"Album '{album}' is ambiguous for this artist and year "
+            "(existing album with no artist, no year, or duplicates). "
             "Manual review required; nothing was merged."
         )
 
     cursor.execute(
         """
         INSERT INTO albums (title, artist_id, year, cover_path)
-        VALUES (%s, %s, NULL, NULL)
+        VALUES (%s, %s, %s, NULL)
         RETURNING id
         """,
-        (title, artist_id),
+        (title, artist_id, year),
     )
     return cursor.fetchone()[0]
 

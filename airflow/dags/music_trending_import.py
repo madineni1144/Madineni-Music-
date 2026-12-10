@@ -27,6 +27,7 @@ PIPELINE_STAGES = [
     "normalize_metadata",
     "store_audio",
     "register_songs",
+    "extract_artwork",
     "playback_validate",
     "archive_drive",
     "generate_report",
