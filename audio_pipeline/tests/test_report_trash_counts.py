@@ -4,9 +4,9 @@ import re
 
 import pytest
 
-from audio_pipeline.scripts import generate_report
-
 openpyxl = pytest.importorskip("openpyxl")
+
+from audio_pipeline.scripts import generate_report  # noqa: E402
 
 
 def summary_pairs(drive_counts):
