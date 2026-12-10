@@ -109,6 +109,11 @@ songs the report marks as misplaced and fills empty album covers. It is a dry ru
 overwrites or deletes files, writes an undo manifest, and supports `--rollback`. Back up the database and review the
 dry run before using `--apply`.
 
+`audio_pipeline/scripts/album_policy.py`, `dependencies.py`, `drive_policy.py`, `errors.py`, `item_state.py` and
+`retry_policy.py` (**new**, from PR #7; helper modules imported by the pipeline scripts, so they must be deployed
+together with them or the scripts fail with `ModuleNotFoundError`). They run only when the DAG is unpaused, which
+this change does not do. `album_policy.py` decides album reuse by title, artist and year.
+
 ### Image build only (nothing deployed) 
 
 `airflow/Dockerfile` - declares the Google client, `psycopg2-binary`, `python-dotenv`. Build under a test
