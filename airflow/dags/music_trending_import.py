@@ -98,6 +98,19 @@ def download_incoming(**context):
     return job_id
 
 
+def trash_previous_archive(**context):
+    """Before each run: move earlier runs' ARCHIVE files to the Drive trash.
+
+    Dry run unless MUSICAPP_ARCHIVE_TRASH_AUTHORIZED=1 on the worker.
+    """
+    arguments = []
+
+    if os.getenv("MUSICAPP_ARCHIVE_TRASH_AUTHORIZED") == "1":
+        arguments.append("--authorize-drive-moves")
+
+    run_script("trash_archive", arguments)
+
+
 def execute_stage(script_name, **context):
     job_id = context["ti"].xcom_pull(
         task_ids="download_incoming"
@@ -140,10 +153,17 @@ with DAG(
     tags=["musicapp", "audio-pipeline"],
 ) as dag:
 
+    trash_archive_task = PythonOperator(
+        task_id="trash_previous_archive",
+        python_callable=trash_previous_archive,
+    )
+
     download_task = PythonOperator(
         task_id="download_incoming",
         python_callable=download_incoming,
     )
+
+    trash_archive_task >> download_task
 
     previous_task = download_task
 

@@ -11,13 +11,14 @@ from audio_pipeline.scripts.db import (
 from audio_pipeline.scripts.drive_policy import (
     ALREADY_DONE,
     ARCHIVE,
-    ARCHIVE_DUPLICATE,
     FAILED,
     FINISH_REMOVE,
     KEEP,
     MOVE,
     SKIP,
+    TRASH_DUPLICATE,
     plan_move,
+    plan_trash,
     route_for_item,
 )
 
@@ -117,7 +118,7 @@ def determine_destination(item):
     """Return (destination_folder_id or None, action)."""
     action = route_for_item(item)
 
-    if action == ARCHIVE or action == ARCHIVE_DUPLICATE:
+    if action == ARCHIVE:
         return ARCHIVE_FOLDER_ID, action
 
     if action == FAILED:
@@ -162,6 +163,52 @@ def finish_remove_from_incoming(drive, drive_file_id):
     )
 
 
+def trash_file(drive, drive_file_id):
+    return (
+        drive.files()
+        .update(
+            fileId=drive_file_id,
+            body={"trashed": True},
+            fields="id,name,trashed",
+        )
+        .execute()
+    )
+
+
+def trash_duplicate(drive, item, authorized, counts):
+    """Move a verified duplicate to the Drive trash (recoverable 30 days)."""
+    drive_file = get_drive_file(drive, item["drive_file_id"])
+
+    step = plan_trash(
+        drive_file.get("parents", []),
+        INCOMING_FOLDER_ID,
+        trashed=bool(drive_file.get("trashed")),
+    )
+
+    if step == SKIP:
+        counts["skipped"] += 1
+        print("SKIP: not in INCOMING.")
+        return
+
+    if step == ALREADY_DONE:
+        counts["already"] += 1
+        print("Already in trash.")
+        return
+
+    if not authorized:
+        counts["dry_run"] += 1
+        print("DRY RUN: would move duplicate to Drive trash.")
+        return
+
+    result = trash_file(drive, item["drive_file_id"])
+
+    if not result.get("trashed"):
+        raise RuntimeError("Drive trash not confirmed; file left in place.")
+
+    counts["duplicates"] += 1
+    print("TRASHED: duplicate moved to Drive trash.")
+
+
 def route_items(drive, items, authorized):
     """Route files. Idempotent; never raises for one bad file.
 
@@ -191,6 +238,14 @@ def route_items(drive, items, authorized):
             f"Playback: {item['playback_validated']} | "
             f"Song ID: {item['song_id']} | Action: {action}"
         )
+
+        if action == TRASH_DUPLICATE:
+            try:
+                trash_duplicate(drive, item, authorized, counts)
+            except Exception as error:
+                counts["errors"] += 1
+                print(f"ERROR (file left in place): {error}")
+            continue
 
         if destination_id is None:
             counts["kept"] += 1
@@ -243,8 +298,6 @@ def route_items(drive, items, authorized):
 
             if action == ARCHIVE:
                 counts["archived"] += 1
-            elif action == ARCHIVE_DUPLICATE:
-                counts["duplicates"] += 1
             else:
                 counts["failed_folder"] += 1
 

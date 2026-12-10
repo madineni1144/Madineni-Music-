@@ -114,6 +114,12 @@ dry run before using `--apply`.
 together with them or the scripts fail with `ModuleNotFoundError`). They run only when the DAG is unpaused, which
 this change does not do. `album_policy.py` decides album reuse by title, artist and year.
 
+`audio_pipeline/scripts/trash_archive.py` (**new**; runs as the first DAG task, `trash_previous_archive`, once the DAG
+is unpaused). It moves earlier runs' files in the Drive ARCHIVE folder to the Drive **trash** (restorable for 30
+days, never permanent deletion) and only when the database proves a server copy exists. It is a dry run unless the
+Airflow worker has `MUSICAPP_ARCHIVE_TRASH_AUTHORIZED=1`. `archive_drive.py` now moves verified duplicates to the Drive
+trash instead of ARCHIVE (still gated by `MUSICAPP_DRIVE_MOVES_AUTHORIZED=1`). Neither variable is set by this change.
+
 ### Image build only (nothing deployed) 
 
 `airflow/Dockerfile` - declares the Google client, `psycopg2-binary`, `python-dotenv`. Build under a test
